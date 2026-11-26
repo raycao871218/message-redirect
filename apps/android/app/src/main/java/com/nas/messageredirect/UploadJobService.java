@@ -6,6 +6,7 @@ import android.app.job.JobScheduler;
 import android.app.job.JobService;
 import android.content.ComponentName;
 import android.content.Context;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,11 +24,21 @@ public final class UploadJobService extends JobService {
         if (!hasJob(scheduler, IMMEDIATE)) {
             try (SmsStore store = new SmsStore(context)) {
                 SyncConfig config = new SyncConfig(context);
-                if (store.eligibleCount(config.mode(), config.target()) > 0) scheduler.schedule(new JobInfo.Builder(IMMEDIATE, service)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
-                    .setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
+                if (store.eligibleCount(config.mode(), config.target()) > 0) {
+                    scheduleImmediate(scheduler, service);
+                }
             }
         }
+    }
+    private static void scheduleImmediate(JobScheduler scheduler, ComponentName service) {
+        JobInfo.Builder job = new JobInfo.Builder(IMMEDIATE, service)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true);
+        // Expedited jobs can use the network during Doze, subject to system quota.
+        if (Build.VERSION.SDK_INT >= 31) {
+            if (scheduler.schedule(job.setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS) return;
+            job.setExpedited(false);
+        }
+        scheduler.schedule(job.setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
     }
     private static boolean hasJob(JobScheduler scheduler, int id) {
         for (JobInfo job : scheduler.getAllPendingJobs()) if (job.getId() == id) return true;
